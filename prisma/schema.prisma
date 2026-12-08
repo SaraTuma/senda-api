@@ -1,0 +1,280 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+  schemas  = ["core", "morgue", "funeraria", "cemiterio"]
+}
+
+enum TipoUtilizador {
+  FAMILIA
+  STAFF
+  @@schema("core")
+}
+enum PapelStaff {
+  MORGUE
+  FUNERARIA
+  CEMITERIO
+  ADMIN
+  @@schema("core")
+}
+enum EstadoProcesso {
+  PROCESSO_CRIADO
+  OBITO_REGISTADO
+  CORPO_RECEBIDO
+  DOCUMENTACAO_EM_VALIDACAO
+  DOCUMENTACAO_VALIDADA
+  PREPARACAO_AGENDADA
+  PREPARACAO_CONCLUIDA
+  LIBERTACAO_AUTORIZADA
+  EM_TRANSPORTE
+  NA_FUNERARIA
+  SEPULTAMENTO_AGENDADO
+  SEPULTADO
+  CANCELADO
+  @@schema("core")
+}
+enum Fase {
+  ABERTURA
+  MORGUE
+  FUNERARIA
+  CEMITERIO
+  @@schema("core")
+}
+enum PerfilParticipante {
+  DONO
+  GESTOR
+  FAMILIAR
+  @@schema("core")
+}
+enum TipoEvento {
+  CRIACAO
+  TRANSICAO
+  BLOQUEIO
+  DESBLOQUEIO
+  DOCUMENTO
+  AGENDAMENTO
+  NOTA
+  @@schema("core")
+}
+enum TipoDocumento {
+  CERTIDAO_OBITO
+  BI_FALECIDO
+  BI_RESPONSAVEL
+  DECLARACAO_MEDICA
+  @@schema("core")
+}
+enum EstadoDocumento {
+  PENDENTE
+  EM_VALIDACAO
+  VALIDADO
+  REJEITADO
+  @@schema("core")
+}
+enum TipoAgendamento {
+  PREPARACAO
+  VISITA
+  SEPULTAMENTO
+  @@schema("core")
+}
+enum ModoPreparacao {
+  FAMILIA
+  FAMILIA_COM_APOIO
+  INSTITUICAO
+  @@schema("core")
+}
+enum EstadoAgendamento {
+  AGENDADO
+  CONCLUIDO
+  CANCELADO
+  @@schema("core")
+}
+enum EstadoSepultura {
+  LIVRE
+  RESERVADA
+  OCUPADA
+  @@schema("cemiterio")
+}
+
+model Utilizador {
+  id                String         @id @default(uuid()) @db.Uuid
+  nome              String
+  email             String         @unique
+  palavraPasseHash  String         @map("palavra_passe_hash")
+  tipo              TipoUtilizador
+  papelStaff        PapelStaff?    @map("papel_staff")
+  ativo             Boolean        @default(true)
+  criadoEm          DateTime       @default(now()) @map("criado_em") @db.Timestamptz(6)
+
+  participacoes  Participante[]
+  notificacoes   Notificacao[]
+
+  @@map("utilizador")
+  @@schema("core")
+}
+
+model Processo {
+  id               String         @id @default(uuid()) @db.Uuid
+  // O código FUN-AAAA-NNNNNN calcula-se a partir de numero e criadoEm (ver codigoProcesso).
+  numero           Int            @unique @default(autoincrement())
+  nomeFalecido     String         @map("nome_falecido")
+  dataObito        DateTime?      @map("data_obito") @db.Date
+  estado           EstadoProcesso @default(PROCESSO_CRIADO)
+  canceladoMotivo  String?        @map("cancelado_motivo")
+  criadoEm         DateTime       @default(now()) @map("criado_em") @db.Timestamptz(6)
+  atualizadoEm     DateTime       @updatedAt @map("atualizado_em") @db.Timestamptz(6)
+
+  participantes  Participante[]
+  bloqueios      BloqueioFase[]
+  eventos        Evento[]
+  documentos     Documento[]
+  agendamentos   Agendamento[]
+  notificacoes   Notificacao[]
+
+  @@map("processo")
+  @@schema("core")
+}
+
+model Participante {
+  id           String             @id @default(uuid()) @db.Uuid
+  processoId   String             @map("processo_id") @db.Uuid
+  utilizadorId String             @map("utilizador_id") @db.Uuid
+  perfil       PerfilParticipante
+  criadoEm     DateTime           @default(now()) @map("criado_em") @db.Timestamptz(6)
+
+  processo   Processo   @relation(fields: [processoId], references: [id])
+  utilizador Utilizador @relation(fields: [utilizadorId], references: [id])
+
+  @@unique([processoId, utilizadorId])
+  @@index([utilizadorId])
+  @@map("participante")
+  @@schema("core")
+}
+
+model BloqueioFase {
+  id          String    @id @default(uuid()) @db.Uuid
+  processoId  String    @map("processo_id") @db.Uuid
+  fase        Fase
+  motivo      String?
+  criadoPor   String    @map("criado_por") @db.Uuid
+  criadoEm    DateTime  @default(now()) @map("criado_em") @db.Timestamptz(6)
+  removidoEm  DateTime? @map("removido_em") @db.Timestamptz(6)
+  removidoPor String?   @map("removido_por") @db.Uuid
+
+  processo Processo @relation(fields: [processoId], references: [id])
+
+  @@index([processoId, fase])
+  @@map("bloqueio_fase")
+  @@schema("core")
+}
+
+model Evento {
+  id            BigInt          @id @default(autoincrement())
+  processoId    String          @map("processo_id") @db.Uuid
+  tipo          TipoEvento
+  estadoOrigem  EstadoProcesso? @map("estado_origem")
+  estadoDestino EstadoProcesso? @map("estado_destino")
+  atorId        String?         @map("ator_id") @db.Uuid
+  papelAtor     String?         @map("papel_ator")
+  descricao     String
+  detalhe       Json?
+  criadoEm      DateTime        @default(now()) @map("criado_em") @db.Timestamptz(6)
+
+  processo Processo @relation(fields: [processoId], references: [id])
+
+  @@index([processoId, id])
+  @@map("evento")
+  @@schema("core")
+}
+
+model Documento {
+  id            String          @id @default(uuid()) @db.Uuid
+  processoId    String          @map("processo_id") @db.Uuid
+  tipo          TipoDocumento
+  estado        EstadoDocumento @default(PENDENTE)
+  observacao    String?
+  atualizadoEm  DateTime        @default(now()) @map("atualizado_em") @db.Timestamptz(6)
+
+  processo Processo @relation(fields: [processoId], references: [id])
+
+  @@unique([processoId, tipo])
+  @@map("documento")
+  @@schema("core")
+}
+
+model Agendamento {
+  id              String             @id @default(uuid()) @db.Uuid
+  processoId      String             @map("processo_id") @db.Uuid
+  tipo            TipoAgendamento
+  inicio          DateTime           @db.Timestamptz(6)
+  fim             DateTime           @db.Timestamptz(6)
+  local           String
+  // Sem @default de propósito: a escolha é sempre explícita (princípio de design).
+  modoPreparacao  ModoPreparacao?    @map("modo_preparacao")
+  estado          EstadoAgendamento  @default(AGENDADO)
+  criadoPor       String             @map("criado_por") @db.Uuid
+  criadoEm        DateTime           @default(now()) @map("criado_em") @db.Timestamptz(6)
+
+  processo Processo @relation(fields: [processoId], references: [id])
+
+  @@index([processoId, inicio])
+  @@map("agendamento")
+  @@schema("core")
+}
+
+model Notificacao {
+  id            String    @id @default(uuid()) @db.Uuid
+  processoId    String    @map("processo_id") @db.Uuid
+  utilizadorId  String    @map("utilizador_id") @db.Uuid
+  titulo        String
+  mensagem      String
+  lidaEm        DateTime? @map("lida_em") @db.Timestamptz(6)
+  criadoEm      DateTime  @default(now()) @map("criado_em") @db.Timestamptz(6)
+
+  processo   Processo   @relation(fields: [processoId], references: [id])
+  utilizador Utilizador @relation(fields: [utilizadorId], references: [id])
+
+  @@index([utilizadorId, criadoEm(sort: Desc)])
+  @@map("notificacao")
+  @@schema("core")
+}
+
+// Schemas das instituições: sem relação para core (decisão consciente).
+model RegistoCorpo {
+  id          String    @id @default(uuid()) @db.Uuid
+  processoId  String    @unique @map("processo_id") @db.Uuid
+  camara      String?
+  entradaEm   DateTime? @map("entrada_em") @db.Timestamptz(6)
+  saidaEm     DateTime? @map("saida_em") @db.Timestamptz(6)
+  observacoes String?
+
+  @@map("registo_corpo")
+  @@schema("morgue")
+}
+
+model Servico {
+  id                  String    @id @default(uuid()) @db.Uuid
+  processoId          String    @unique @map("processo_id") @db.Uuid
+  transportePrevisto  DateTime? @map("transporte_previsto") @db.Timestamptz(6)
+  viatura             String?
+  observacoes         String?
+
+  @@map("servico")
+  @@schema("funeraria")
+}
+
+model Sepultura {
+  id               String          @id @default(uuid()) @db.Uuid
+  codigo           String          @unique
+  setor            String
+  estado           EstadoSepultura @default(LIVRE)
+  processoId       String?         @map("processo_id") @db.Uuid
+  nomeSepultado    String?         @map("nome_sepultado")
+  dataSepultamento DateTime?       @map("data_sepultamento") @db.Date
+
+  @@index([nomeSepultado])
+  @@map("sepultura")
+  @@schema("cemiterio")
+}
