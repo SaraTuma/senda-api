@@ -5,7 +5,7 @@
   "main": "index.js",
   "scripts": {
     "dev": "tsx watch src/server.ts",
-    "build": "tsc",
+    "build": "prisma generate && tsc",
     "start": "node dist/server.js",
     "test": "tsx --test src/tests/regras.test.ts src/tests/rotas.auth.test.ts",
     "test:integracao": "tsx src/tests/servico.integracao.ts",
