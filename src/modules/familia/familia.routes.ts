@@ -182,10 +182,7 @@ export async function familiaRoutes(app: FastifyInstance) {
 
     if (cabecalho.length === 0) {
       throw new ErroNegocio(
-        'PROCESSO_NAO_ENCONTRADO',
-        'Este processo não existe ou não está associado à sua conta.',
-        404,
-      );
+        'PROCESSO_NAO_ENCONTRADO');
     }
 
     const eventos = await prisma.$queryRaw`
